@@ -22,7 +22,6 @@ import org.locationtech.jts.geom.Point;
 import org.locationtech.jts.geom.Polygon;
 import org.locationtech.jts.geom.PrecisionModel;
 import org.locationtech.jts.io.geojson.GeoJsonWriter;
-import org.parttio.vaadinjsloader.JSLoader;
 import org.vaadin.addons.maplibre.dto.AbstractKebabCasedDto;
 import org.vaadin.addons.maplibre.dto.AbstractMapSource;
 import org.vaadin.addons.maplibre.dto.AnimationOptions;
@@ -30,6 +29,8 @@ import org.vaadin.addons.maplibre.dto.FitBoundsOptions;
 import org.vaadin.addons.maplibre.dto.LayerDefinition;
 import org.vaadin.addons.maplibre.dto.LineLayerDefinition;
 import org.vaadin.addons.maplibre.dto.Projection;
+import org.vaadin.addons.maplibre.dto.RasterLayerDefinition;
+import org.vaadin.addons.maplibre.dto.RasterMapSource;
 import org.vaadin.addons.velocitycomponent.AbstractVelocityJsComponent;
 import tools.jackson.databind.JsonNode;
 
@@ -55,6 +56,11 @@ import java.util.logging.Logger;
 @Tag("div")
 public class MapLibre extends AbstractVelocityJsComponent implements HasSize, HasStyle {
 
+    /**
+     * The MapLibre GL JS version loaded by default from unpkg.com.
+     */
+    public static final String MAPLIBRE_VERSION = "6.16.0";
+
     static GeometryFactory gf = new GeometryFactory(new PrecisionModel(PrecisionModel.FLOATING), 4326);
 
     private final HashMap<String, Layer> idToLayer = new HashMap<>();
@@ -71,6 +77,9 @@ public class MapLibre extends AbstractVelocityJsComponent implements HasSize, Ha
     private boolean detached;
     private LinkedList<Runnable> deferredJsCalls = new LinkedList<>();
     private Polygon lastKnownViewPort;
+    private boolean interactive = true;
+    private boolean cooperativeGestures;
+    private final List<String> customAttributions = new ArrayList<>();
 
     public MapLibre() {
 
@@ -154,6 +163,27 @@ public class MapLibre extends AbstractVelocityJsComponent implements HasSize, Ha
         }
     }
 
+    /**
+     * Adds a custom attribution shown in the map's attribution control, alongside
+     * the base map and source attributions (in the same listing, not a separate
+     * control). This is the proper way to credit data whose source type cannot
+     * carry an attribution itself, such as an
+     * {@link org.vaadin.addons.maplibre.dto.ImageMapSource image} overlay.
+     * <p>
+     * Must be called before the map is attached/initialized (e.g. in the
+     * constructor of your view); MapLibre only accepts custom attribution when the
+     * attribution control is created.
+     *
+     * @param attribution the attribution text (may contain HTML, e.g. a link)
+     */
+    public void addCustomAttribution(String attribution) {
+        if (initialized) {
+            throw new IllegalStateException(
+                    "Custom attribution must be added before the map is initialized/attached.");
+        }
+        customAttributions.add(attribution);
+    }
+
     private void init() {
         if (!initialized) {
             if(getWidth() == null && getMinWidth() == null) {
@@ -167,9 +197,13 @@ public class MapLibre extends AbstractVelocityJsComponent implements HasSize, Ha
             loadMapLibreJs();
             jsTemplate("org/vaadin/addons/maplibre/mapinit.js", Map.of(
                     "style", styleJson == null ? "null" : styleJson, // Map.of is not nullsafe :-(
-                    "styleUrl", styleUrl == null ? "null" : styleUrl,
+                    "styleUrl", styleUrl == null ? "null" : toJsString(styleUrl),
                     "setCenter", center != null,
-                    "setZoom", zoomLevel != null
+                    "setZoom", zoomLevel != null,
+                    "interactive", interactive,
+                    "cooperativeGestures", cooperativeGestures,
+                    "customAttribution", customAttributions.isEmpty() ? "null"
+                            : AbstractKebabCasedDto.mapper.writeValueAsString(customAttributions)
             ));
             initialized = true;
         }
@@ -201,7 +235,14 @@ public class MapLibre extends AbstractVelocityJsComponent implements HasSize, Ha
     protected void loadMapLibreJs() {
         UI current = UI.getCurrent();
         if(current != null) {
-            JSLoader.loadUnpkg(this, "maplibre-gl", "5.5.0", "dist/maplibre-gl.js", "dist/maplibre-gl.css");
+            String dist = "https://unpkg.com/maplibre-gl@" + MAPLIBRE_VERSION + "/dist/";
+            current.getPage().addStyleSheet(dist + "maplibre-gl.css");
+            // MapLibre 6+ is ESM-only (no UMD bundle defining the maplibregl global).
+            // Expose the module as the maplibregl global, as the rest of the add-on
+            // expects. Eager module dependencies are loaded before the following
+            // JS invocations (e.g. mapinit.js) are executed.
+            current.getPage().addJsModule("data:text/javascript,import * as m from '"
+                    + dist + "maplibre-gl.mjs'; window.maplibregl = m;");
         }
     }
 
@@ -291,6 +332,42 @@ public class MapLibre extends AbstractVelocityJsComponent implements HasSize, Ha
             map.addLayer($layerDefinition);
         """, Map.of("layerDefinition", layerDefinition));
         return new SourceLayer(layerDefinition.getId(), this);
+    }
+
+    /**
+     * Adds a raster tile layer (XYZ/TMS/WMTS background map) on top of the current
+     * map. This is a convenience for the common case of showing tiled raster
+     * imagery, such as satellite/orthophoto layers or scanned map tiles.
+     * <p>
+     * The tiles are assumed to be 256&times;256 pixels. For full control over the
+     * source (tile size, scheme, attribution, zoom range, opacity, ...), build a
+     * {@link RasterMapSource} yourself and use the
+     * {@link #addRasterTileLayer(String, RasterMapSource)} overload, or the lower
+     * level {@link #addSource(String, AbstractMapSource)} +
+     * {@link #addSourceLayer(LayerDefinition)} with a {@link RasterLayerDefinition}.
+     *
+     * @param id               the id used for both the source and the layer
+     * @param tileUrlTemplates one or more tile URL templates, e.g.
+     *                         {@code "https://example.com/tiles/{z}/{x}/{y}.jpg"}
+     * @return Layer handle (e.g. to remove the layer)
+     */
+    public SourceLayer addRasterTileLayer(String id, String... tileUrlTemplates) {
+        RasterMapSource source = RasterMapSource.ofTiles(tileUrlTemplates);
+        source.setTileSize(256);
+        return addRasterTileLayer(id, source);
+    }
+
+    /**
+     * Adds a raster tile layer for the given pre-configured source on top of the
+     * current map.
+     *
+     * @param id     the id used for both the source and the layer
+     * @param source the raster source to render
+     * @return Layer handle (e.g. to remove the layer)
+     */
+    public SourceLayer addRasterTileLayer(String id, RasterMapSource source) {
+        addSource(id, source);
+        return addSourceLayer(new RasterLayerDefinition(id, id));
     }
 
     /**
@@ -388,8 +465,8 @@ public class MapLibre extends AbstractVelocityJsComponent implements HasSize, Ha
 
     public void addSprite(String name, String spriteUrl) {
         js("""
-            map.addSprite("$name", "$spriteUrl");
-        """, Map.of("name", name, "spriteUrl", spriteUrl));
+            map.addSprite($name, $spriteUrl);
+        """, Map.of("name", toJsString(name), "spriteUrl", toJsString(spriteUrl)));
     }
 
     public void setProjection(Projection projection) {
@@ -414,6 +491,15 @@ public class MapLibre extends AbstractVelocityJsComponent implements HasSize, Ha
         return new Marker(this, id, new Coordinate(x, y));
     }
 
+    /**
+     * Encodes the given string as a JavaScript string literal (including the
+     * quotes), so that it can be safely substituted into JS templates regardless
+     * of apostrophes, quotes, backslashes or line breaks in the value.
+     */
+    static String toJsString(String value) {
+        return AbstractKebabCasedDto.mapper.writeValueAsString(value);
+    }
+
     @Override
     protected VelocityContext getVelocityContext() {
         VelocityContext velocityContext = super.getVelocityContext();
@@ -430,7 +516,7 @@ public class MapLibre extends AbstractVelocityJsComponent implements HasSize, Ha
         fitTo(envelope, padding);
     }
 
-    protected void fitTo(Envelope envelope, double padding) {
+    public void fitTo(Envelope envelope, double padding) {
         fitTo("""
                     const bounds = new maplibregl.LngLatBounds(
                     [%s, %s], [%s, %s]);;
@@ -570,7 +656,7 @@ public class MapLibre extends AbstractVelocityJsComponent implements HasSize, Ha
     public void fitBounds(Geometry geometry, FitBoundsOptions options) {
         String geojson = new GeoJsonWriter().write(geometry.getEnvelope().getBoundary());
         js("""
-                const bbox = JSON.parse('$bbox');
+                const bbox = $bbox;
                 const b = new maplibregl.LngLatBounds(bbox.coordinates[0],bbox.coordinates[1]);
                 bbox.coordinates.forEach(c => {
                     b.extend([c[0],c[1]]);
@@ -671,12 +757,34 @@ public class MapLibre extends AbstractVelocityJsComponent implements HasSize, Ha
     public void setStyle(String styleUrl) {
         removeAll();
         js("""
-                map.setStyle("$style");
-                """, Map.of("style", styleUrl));
+                map.setStyle($style);
+                """, Map.of("style", toJsString(styleUrl)));
     }
 
     public void setCursor(String crosshair) {
-        js("map.getCanvas().style.cursor = '$cursor';", Map.of("cursor", crosshair));
+        js("map.getCanvas().style.cursor = $cursor;", Map.of("cursor", toJsString(crosshair)));
+    }
+
+    public void setInteractive(boolean interactive) {
+        if(initialized) {
+            throw new IllegalStateException("Interactivity must be defined before first draw");
+        }
+        this.interactive = interactive;
+        // TODO figure out if there is a way to configure dynamically
+    }
+
+    /**
+     * Enables cooperative gestures. When enabled, the map requires
+     * Ctrl+scroll to zoom and touch with two fingers to pan on touch devices.
+     * This is useful when the map is embedded in a scrollable page.
+     *
+     * @param cooperativeGestures true to enable cooperative gestures
+     */
+    public void setCooperativeGestures(boolean cooperativeGestures) {
+        if(initialized) {
+            throw new IllegalStateException("Cooperative gestures must be defined before first draw");
+        }
+        this.cooperativeGestures = cooperativeGestures;
     }
 
     public Map<String, Layer> getIdToLayer(){

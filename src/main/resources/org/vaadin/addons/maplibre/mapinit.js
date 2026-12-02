@@ -1,11 +1,13 @@
 var style = $style;
 if(!style) {
-    style = '$styleUrl';
+    style = $styleUrl;
 }
 const component = this;
 const conf = {
    container: this,
-   style: style
+   style: style,
+   interactive : $interactive,
+   cooperativeGestures : $cooperativeGestures
 }
 // center & zoom only if explicitly set, can com from style as well
 if($setCenter) {
@@ -13,6 +15,10 @@ if($setCenter) {
 }
 if($setZoom) {
  conf.zoom =  $this.zoomLevel;
+}
+const customAttribution = $customAttribution;
+if(customAttribution) {
+    conf.attributionControl = { customAttribution: customAttribution };
 }
 
 this.map = new maplibregl.Map(conf);

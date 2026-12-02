@@ -4,13 +4,13 @@
 
     <groupId>org.parttio</groupId>
     <artifactId>maplibre</artifactId>
-    <version>2.0.1-rjm-SNAPSHOT</version>
+    <version>2.1.2-rjm-SNAPSHOT</version>
     <name>MapLibreGL }&gt; add-on</name>
     <description>An extension to Vaadin that provides a Java API for MapLibreGL slippy map component with modern vector layer support.</description>
-    <url>https://github.com/RichMacDonald/maplibre</url>
+    <url>https://github.com/parttio/maplibre</url>
 
     <properties>
-        <vaadin.version>25.0.5</vaadin.version>
+        <vaadin.version>25.1.5</vaadin.version>
         <maven.compiler.release>21</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
@@ -45,7 +45,7 @@
             <dependency>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-dependencies</artifactId>
-                <version>3.2.2</version>
+                <version>4.0.6</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
@@ -57,26 +57,13 @@
         <url>https://github.com/parttio/maplibre</url>
         <connection>scm:git:git://github.com/parttio/maplibre.git</connection>
         <developerConnection>scm:git:ssh://git@github.com:/parttio/maplibre.git</developerConnection>
-        <tag>HEAD</tag>
+        <tag>maplibre-2.1.0</tag>
     </scm>
-
-    <distributionManagement>
-<!--        <snapshotRepository>-->
-<!--            <id>ossrh</id>-->
-<!--            <url>https://s01.oss.sonatype.org/content/repositories/snapshots</url>-->
-<!--        </snapshotRepository>-->
-        <repository>
-            <id>github-maplibre</id>
-            <name>github richmacdonald vaadin maplibre</name>
-            <url>https://maven.pkg.github.com/richmacdonald/maplibre</url>
-        </repository>
-
-    </distributionManagement>
-
+    
     <issueManagement>
         <system>GitHub</system>
         <url>https://github.com/parttio/maplibre/issues</url>
-    </issueManagement>
+    </issueManagement>    
 
     <dependencies>
         <dependency>
@@ -92,7 +79,7 @@
         <dependency>
             <groupId>org.locationtech.jts.io</groupId>
             <artifactId>jts-io-common</artifactId>
-            <version>1.19.0</version>
+            <version>1.20.0</version>
         </dependency>
         <dependency>
             <groupId>org.parttio</groupId>
@@ -102,7 +89,7 @@
         <dependency>
             <groupId>in.virit</groupId>
             <artifactId>color</artifactId>
-            <version>0.0.4</version>
+            <version>1.1.0</version>
         </dependency>
         <dependency>
             <groupId>com.vaadin</groupId>
@@ -128,8 +115,7 @@
         <dependency>
             <groupId>in.virit</groupId>
             <artifactId>viritin</artifactId>
-            <version>3.0.0</version>
-            <scope>test</scope>
+            <version>3.5.0</version>
         </dependency>
 
         <dependency>
@@ -150,6 +136,15 @@
             <groupId>in.virit</groupId>
             <artifactId>mopo</artifactId>
             <version>0.0.6</version>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- Used by the demo to reproject EPSG:3067 (ETRS-TM35FIN) orthophoto
+             tiles to WGS84 corner coordinates for image overlays. -->
+        <dependency>
+            <groupId>org.locationtech.proj4j</groupId>
+            <artifactId>proj4j</artifactId>
+            <version>1.4.0</version>
             <scope>test</scope>
         </dependency>
 
@@ -202,7 +197,7 @@
             </plugin>
         </plugins>
     </build>
-
+    
     <profiles>
         <profile>
             <id>release</id>
@@ -211,7 +206,7 @@
                     <plugin>
                         <groupId>org.sonatype.central</groupId>
                         <artifactId>central-publishing-maven-plugin</artifactId>
-                        <version>0.9.0</version>
+                        <version>0.12.0</version>
                         <extensions>true</extensions>
                         <configuration>
                             <publishingServerId>central</publishingServerId>
